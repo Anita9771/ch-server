@@ -1,109 +1,58 @@
 const express = require("express");
+const {
+  register,
+  login,
+  approveUser,
+  creditUser,
+  getUsers,
+  getTransactions,
+  updateTransactionStatus,
+  setCategoryLimits,
+  getAdminProfile,
+  getWithdrawals,
+  getCredits,
+  handleAction,
+  updateUserCategory,
+  blockUser,
+  deleteUser,
+  creditCrypto
+} = require("../controllers/adminController");
+const { protect, adminOnly } = require("../middleware/authMiddleware");
+const protectAdmin = require("../middleware/adminMiddleware");
+
 const router = express.Router();
-const User = require("../models/User");
-const Transaction = require("../models/Transaction");
-const Limit = require("../models/Limit");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
-const Admin = require("../models/Admin");
-const protectAdmin = require("../middleware/adminAuth");
 
+// Apply to all routes
+// router.use(protectAdmin);
 
-// Generate JWT
-const generateToken = (adminId) => {
-  return jwt.sign({ id: adminId }, process.env.JWT_SECRET, {
-    expiresIn: "1d",
-  });
-};
+// Authentication routes
+router.post("/register", register); 
+router.post("/login", login);
 
+// User management here
+router.get("/users", protectAdmin, getUsers);
+router.patch("/users/:id/approve", protectAdmin, approveUser);
+router.put("/users/:id/category", protectAdmin, updateUserCategory);
+router.put("/users/:id/block", protectAdmin, blockUser);
+router.delete("/users/:id", protectAdmin, deleteUser);
 
-// Admin registration (run only once to create an admin)
-router.post("/register", async (req, res) => {
-  const { username, password } = req.body;
-  const exists = await Admin.findOne({ username });
-  if (exists) return res.status(400).json({ message: "Admin already exists" });
+// Transactions
+router.post("/users/:id/credit", protectAdmin, creditUser);
+router.get("/transactions", protectAdmin, getTransactions);
+router.patch("/transactions/:id/status", protectAdmin, updateTransactionStatus);
 
-  const admin = await Admin.create({ username, password });
-  res.json({ message: "Admin created" });
-});
+// Limits
+router.post("/limits", protectAdmin, setCategoryLimits);
 
-// Admin login
-router.post("/login",  async (req, res) => {
-  const { username, password } = req.body;
-  const admin = await Admin.findOne({ username });
-  if (!admin) return res.status(404).json({ message: "Admin not found" });
+// Admin profile
+router.get("/profile", protectAdmin, getAdminProfile);
 
-  const isMatch = await bcrypt.compare(password, admin.password);
-  if (!isMatch) return res.status(401).json({ message: "Invalid credentials" });
+// Transfer requests
+router.get("/withdrawals", protectAdmin, getWithdrawals);
+router.get("/credits", protectAdmin, getCredits);
+router.post("/requests/:type/:action/:id", protectAdmin, handleAction); // /requests/withdraw/accept/123
 
-  const token = generateToken(admin._id);
-  res.json({ token });
-});
-
-
-// Admin-specific route
-// router.post("/admin-login", adminLogin);; // Add this
-
-
-// Approve user
-router.patch("/approve-user/:id", protectAdmin, async (req, res) => {
-  try {
-    const user = await User.findByIdAndUpdate(req.params.id, { isApproved: true }, { new: true });
-    if (!user) return res.status(404).json({ message: "User not found" });
-    res.json(user);
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-});
-
-// Credit a user
-router.post("/credit/:id", protectAdmin, async (req, res) => {
-  try {
-    const { amount } = req.body;
-    const transaction = await Transaction.create({
-      user: req.params.id,
-      type: "credit",
-      amount,
-      status: "approved"
-    });
-    res.json(transaction);
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-});
-
-// Get all users
-router.get("/users", protectAdmin, async (req, res) => {
-  const users = await User.find();
-  res.json(users);
-});
-
-// Get all transactions
-router.get("/transactions", protectAdmin, async (req, res) => {
-  const transactions = await Transaction.find().populate("user");
-  res.json(transactions);
-});
-
-// Update transaction status
-router.patch("/transaction/:id/status", protectAdmin, async (req, res) => {
-  const { status } = req.body;
-  if (!["approved", "rejected"].includes(status)) return res.status(400).json({ message: "Invalid status" });
-
-  const transaction = await Transaction.findByIdAndUpdate(req.params.id, { status }, { new: true });
-  if (!transaction) return res.status(404).json({ message: "Transaction not found" });
-  res.json(transaction);
-});
-
-// Set category limits
-router.post("/set-limits", protectAdmin, async (req, res) => {
-  const { category, creditLimit, withdrawLimit, cryptoLimit } = req.body;
-  const limit = await Limit.findOneAndUpdate(
-    { category },
-    { creditLimit, withdrawLimit, cryptoLimit },
-    { upsert: true, new: true }
-  );
-  res.json(limit);
-});
-
+// Crypto credit
+router.post("/crypto/credit", protectAdmin, creditCrypto);
 
 module.exports = router;

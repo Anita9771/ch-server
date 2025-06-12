@@ -2,8 +2,9 @@ const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const Admin = require("../models/Admin");
+const sendEmail = require("../utils/sendEmail");
+const crypto = require("crypto");
 
-// const rateLimit = require('express-rate-limit');
 exports.register = async (req, res) => {
   const {
     firstName,
@@ -13,6 +14,9 @@ exports.register = async (req, res) => {
     phoneNumber,
     dateOfBirth,
     address,
+    city,
+    state,
+    zipCode,
     ssnLast4,
   } = req.body;
 
@@ -21,31 +25,36 @@ exports.register = async (req, res) => {
     if (existingUser)
       return res.status(400).json({ message: "Email already registered." });
 
-    const hashedPassword = await bcrypt.hash(password, 10);
+    // Hash password before creating user
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
 
     const user = new User({
       firstName,
       lastName,
       email,
-      password: hashedPassword,
+      password: hashedPassword, // Store the hashed version
       phoneNumber,
       dateOfBirth,
       address,
+      city,
+      state,
+      zipCode,
       ssnLast4,
     });
 
     await user.save();
 
-    res
-      .status(201)
-      .json({ message: "Registration successful. Awaiting admin approval." });
+    res.status(201).json({ 
+      message: "Registration successful. Awaiting admin approval." 
+    });
   } catch (err) {
-    res
-      .status(500)
-      .json({ message: "Error registering user", error: err.message });
+    res.status(500).json({ 
+      message: "Error registering user", 
+      error: err.message 
+    });
   }
 };
-
 
 exports.login = async (req, res) => {
   const { email, password } = req.body;
@@ -54,11 +63,12 @@ exports.login = async (req, res) => {
     const user = await User.findOne({ email });
     if (!user) return res.status(400).json({ message: "User not found" });
 
-    if (!user.approved)
-      return res
-        .status(403)
-        .json({ message: "User not approved by admin yet." });
+    if (!user.isApproved)
+      return res.status(403).json({ 
+        message: "User not approved by admin yet." 
+      });
 
+    // Compare provided password with stored hash
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch)
       return res.status(401).json({ message: "Invalid credentials" });
@@ -74,9 +84,15 @@ exports.login = async (req, res) => {
     const emailHtml = `<p>Your OTP is: <b>${otp}</b></p><p>It expires in 10 minutes.</p>`;
     await sendEmail(user.email, "Your Login OTP", emailHtml);
 
-    res.json({ message: "OTP sent to email", email: user.email });
+    res.json({ 
+      message: "OTP sent to email", 
+      email: user.email 
+    });
   } catch (err) {
-    res.status(500).json({ message: "Login error", error: err.message });
+    res.status(500).json({ 
+      message: "Login error", 
+      error: err.message 
+    });
   }
 };
 
@@ -121,7 +137,7 @@ exports.resendOtp = async (req, res) => {
     const user = await User.findOne({ email });
     if (!user) return res.status(400).json({ message: "User not found" });
 
-    if (!user.approved)
+    if (!user.isApproved)
       return res
         .status(403)
         .json({ message: "User not approved by admin yet." });
@@ -145,24 +161,24 @@ exports.resendOtp = async (req, res) => {
   }
 };
 
-exports.resetPassword = async (req, res) => {
-  const { email, newPassword } = req.body;
+// exports.resetPassword = async (req, res) => {
+//   const { email, newPassword } = req.body;
 
-  try {
-    const user = await User.findOne({ email });
-    if (!user) return res.status(400).json({ message: "User not found" });
+//   try {
+//     const user = await User.findOne({ email });
+//     if (!user) return res.status(400).json({ message: "User not found" });
 
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
-    user.password = hashedPassword;
-    await user.save();
+//     const hashedPassword = await bcrypt.hash(newPassword, 10);
+//     user.password = hashedPassword;
+//     await user.save();
 
-    res.json({ message: "Password reset successful" });
-  } catch (err) {
-    res
-      .status(500)
-      .json({ message: "Error resetting password", error: err.message });
-  }
-};
+//     res.json({ message: "Password reset successful" });
+//   } catch (err) {
+//     res
+//       .status(500)
+//       .json({ message: "Error resetting password", error: err.message });
+//   }
+// };
 
 exports.forgotPassword = async (req, res) => {
   const { email } = req.body;
@@ -171,26 +187,107 @@ exports.forgotPassword = async (req, res) => {
     const user = await User.findOne({ email });
     if (!user) return res.status(400).json({ message: "User not found" });
 
-    // Generate reset token
-    const resetToken = jwt.sign(
-      { id: user._id },
-      process.env.JWT_SECRET,
-      { expiresIn: "1h" } // Token valid for 1 hour
-    );
+    // In your forgotPassword controller:
+const resetToken = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
+  expiresIn: '1h'
+});
 
-    const resetLink = `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`;
+// MUST save BOTH the token and expiration to the user document
+user.resetToken = resetToken;
+user.resetTokenExpires = Date.now() + 3600000; // 1 hour in ms
+await user.save();
+
+    const resetLink = `${process.env.FRONTEND_URL}/reset-password/${resetToken}`;
     const emailHtml = `<p>Click the link below to reset your password:</p><p><a href="${resetLink}">${resetLink}</a></p><p>This link will expire in 1 hour.</p>`;
     await sendEmail(user.email, "Password Reset Request", emailHtml);
 
-    res.json({ message: "Password reset link sent to email", email: user.email });
+    res.json({
+      message: "Password reset link sent to email",
+      email: user.email,
+    });
   } catch (err) {
-    res
-      .status(500)
-      .json({ message: "Error processing forgot password request", error: err.message });
+    res.status(500).json({
+      message: "Error processing forgot password request",
+      error: err.message,
+    });
   }
-}
+};
+
+// exports.resetPassword = async (req, res) => {
+//    console.log('Reset password endpoint hit');
+//   console.log('Token received:', req.params.token);
+//   console.log('Password received:', req.body.password);
+//   try {
+//     // Validate password
+//     if (!req.body.password || req.body.password.length < 8) {
+//       return res
+//         .status(400)
+//         .json({ message: "Password must be at least 8 characters long" });
+//     }
+
+//     const user = await User.findOne({
+//       resetToken: req.params.token,
+//       resetTokenExpires: { $gt: Date.now() },
+//     });
+
+//     if (!user) {
+//       return res.status(400).json({ message: "Token is invalid or expired" });
+//     }
+
+//     const salt = await bcrypt.genSalt(10);
+//     user.password = await bcrypt.hash(req.body.password, salt);
+//      user.resetToken = undefined;
+//     user.resetTokenExpires = undefined;
+//     await user.save();
+
+//     res.json({
+//       success: true,
+//       message: "Password updated successfully",
+//       email: user.email,
+//     });
+//   } catch (err) {
+//     console.error("Reset password error:", err);
+//     res.status(500).json({ message: "Server error during password reset" });
+//   }
+// };
 
 // Add this to your existing authController.js
+
+exports.resetPassword = async (req, res) => {
+  try {
+    const user = await User.findOne({
+      resetToken: req.params.token,
+      resetTokenExpires: { $gt: Date.now() }
+    });
+
+    if (!user) {
+      return res.status(400).json({ 
+        success: false,
+        message: "Token invalid/expired" 
+      });
+    }
+
+    // Hash new password before saving
+    const salt = await bcrypt.genSalt(10);
+    user.password = await bcrypt.hash(req.body.password, salt);
+    user.resetToken = undefined;
+    user.resetTokenExpires = undefined;
+    await user.save();
+
+    return res.status(200).json({ 
+      success: true,
+      message: "Password updated successfully",
+      email: user.email 
+    });
+
+  } catch (err) {
+    return res.status(500).json({ 
+      success: false,
+      message: "Server error" 
+    });
+  }
+};
+
 exports.adminLogin = async (req, res) => {
   const { username, password } = req.body;
 

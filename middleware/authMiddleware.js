@@ -1,6 +1,7 @@
 const jwt = require("jsonwebtoken");
+const User = require('../models/User'); // require your User model here
 
-const protect = (req, res, next) => {
+const protect = async (req, res, next) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return res.status(401).json({ message: "Unauthorized" });
@@ -10,7 +11,12 @@ const protect = (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded; // { id, role }
+    // fetch user document by id from DB:
+    const user = await User.findById(decoded.id).select('-password');
+    if (!user) {
+      return res.status(401).json({ message: "User not found" });
+    }
+    req.user = user; // full user document now available in req.user
     next();
   } catch (err) {
     return res.status(401).json({ message: "Invalid token" });
@@ -24,15 +30,5 @@ const adminOnly = (req, res, next) => {
   next();
 };
 
-// In your existing authMiddleware.js
-// exports.adminOnly = (req, res, next) => {
-//   if (!req.user || !req.user.isAdmin) {
-//     return res.status(403).json({ 
-//       message: "Admin access required" 
-//     });
-//   }
-//   next();
-// };
 
 module.exports = { protect, adminOnly };
-
