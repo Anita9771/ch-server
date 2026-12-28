@@ -56,10 +56,17 @@ exports.register = async (req, res) => {
   }
 };
 
+// bcrypt hashes are 60 characters: $2a$/$2b$/$2y$ + cost + 53-char salt/hash
+const BCRYPT_HASH = /^\$2[aby]\$\d{2}\$.{53}$/;
+
 exports.login = async (req, res) => {
   const { email, password } = req.body;
 
   try {
+    if (typeof email !== "string" || typeof password !== "string") {
+      return res.status(400).json({ message: "Email and password are required" });
+    }
+
     const user = await User.findOne({ email });
     if (!user) return res.status(400).json({ message: "User not found" });
 
@@ -68,10 +75,32 @@ exports.login = async (req, res) => {
         message: "User not approved by admin yet." 
       });
 
-    // Compare provided password with stored hash
-    const isMatch = await bcrypt.compare(password, user.password);
+    // compare() throws (and this route returned 500) when the stored value
+    // is missing or not a string. Older rows may also hold a plaintext password.
+    const stored = user.password;
+    if (typeof stored !== "string" || stored.length === 0) {
+      return res.status(401).json({
+        message: "This account has no password set. Use Forgot Password to set one."
+      });
+    }
+
+    let isMatch = false;
+    let upgradePlaintext = false;
+    if (BCRYPT_HASH.test(stored)) {
+      isMatch = await bcrypt.compare(password, stored);
+    } else if (stored === password) {
+      isMatch = true;
+      upgradePlaintext = true;
+    }
+
     if (!isMatch)
       return res.status(401).json({ message: "Invalid credentials" });
+
+    if (upgradePlaintext) {
+      const salt = await bcrypt.genSalt(10);
+      user.password = await bcrypt.hash(password, salt);
+      await user.save();
+    }
 
     const token = jwt.sign(
       { id: user._id, role: user.role },
@@ -81,6 +110,7 @@ exports.login = async (req, res) => {
 
     res.json({ message: "Login successful", token });
   } catch (err) {
+    console.error("Login error:", err);
     res.status(500).json({ 
       message: "Login error", 
       error: err.message 

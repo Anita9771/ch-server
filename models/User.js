@@ -30,14 +30,20 @@ resetTokenExpires: { type: Date },
   // createdAt: { type: Date },
 }, { timestamps: true });  // <-- Add this option here
 
-// // Hash password before saving
-// userSchema.pre("save", async function(next) {
-//   // Skip hashing if password isn't modified OR during reset
-//   if (!this.isModified("password") || this.isReset) return next();
-  
-//   const salt = await bcrypt.genSalt(10);
-//   this.password = await bcrypt.hash(this.password, salt);
-//   next();
-// });
+// Hash plaintext passwords on save. Skip values that are already bcrypt hashes
+// so register/reset (which hash before save) are not hashed a second time.
+userSchema.pre("save", async function (next) {
+  try {
+    if (!this.isModified("password")) return next();
+    if (typeof this.password === "string" && /^\$2[aby]\$\d{2}\$/.test(this.password)) {
+      return next();
+    }
+    const salt = await bcrypt.genSalt(10);
+    this.password = await bcrypt.hash(this.password, salt);
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
 
 module.exports = mongoose.model("User", userSchema);
