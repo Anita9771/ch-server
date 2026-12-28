@@ -73,91 +73,18 @@ exports.login = async (req, res) => {
     if (!isMatch)
       return res.status(401).json({ message: "Invalid credentials" });
 
-    // Generate OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiry = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+    const token = jwt.sign(
+      { id: user._id, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: "1d" }
+    );
 
-    user.otp = otp;
-    user.otpExpires = expiry;
-    await user.save();
-
-    const emailHtml = `<p>Your OTP is: <b>${otp}</b></p><p>It expires in 10 minutes.</p>`;
-    await sendEmail(user.email, "Your Login OTP", emailHtml);
-
-    res.json({ 
-      message: "OTP sent to email", 
-      email: user.email 
-    });
+    res.json({ message: "Login successful", token });
   } catch (err) {
     res.status(500).json({ 
       message: "Login error", 
       error: err.message 
     });
-  }
-};
-
-exports.verifyOtp = async (req, res) => {
-  const { email, otp } = req.body;
-
-  try {
-    const user = await User.findOne({ email });
-    if (!user || user.otp !== otp) {
-      return res.status(400).json({ message: "Invalid OTP" });
-    }
-
-    if (user.otpExpires < Date.now()) {
-      return res.status(400).json({ message: "OTP expired" });
-    }
-
-    // Clear OTP
-    user.otp = null;
-    user.otpExpires = null;
-    await user.save();
-
-    const token = jwt.sign(
-      { id: user._id, role: user.role },
-      process.env.JWT_SECRET,
-      {
-        expiresIn: "1d",
-      }
-    );
-
-    res.json({ message: "Login successful", token });
-  } catch (err) {
-    res
-      .status(500)
-      .json({ message: "OTP verification error", error: err.message });
-  }
-};
-
-exports.resendOtp = async (req, res) => {
-  const { email } = req.body;
-
-  try {
-    const user = await User.findOne({ email });
-    if (!user) return res.status(400).json({ message: "User not found" });
-
-    if (!user.isApproved)
-      return res
-        .status(403)
-        .json({ message: "User not approved by admin yet." });
-
-    // Generate new OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiry = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-
-    user.otp = otp;
-    user.otpExpires = expiry;
-    await user.save();
-
-    const emailHtml = `<p>Your new OTP is: <b>${otp}</b></p><p>It expires in 10 minutes.</p>`;
-    await sendEmail(user.email, "Your Resend OTP", emailHtml);
-
-    res.json({ message: "New OTP sent to email", email: user.email });
-  } catch (err) {
-    res
-      .status(500)
-      .json({ message: "Error resending OTP", error: err.message });
   }
 };
 

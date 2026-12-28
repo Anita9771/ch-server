@@ -2,8 +2,6 @@ const express = require("express");
 const {
   register,
   login,
-  verifyOtp,
-  resendOtp,
   resetPassword,
   forgotPassword,
 } = require("../controllers/authController");
@@ -14,8 +12,6 @@ const router = express.Router();
 // Regular user routes
 router.post("/register", register);
 router.post("/login", login);
-router.post("/verify-otp", verifyOtp);
-router.post("/resend-otp", resendOtp);
 router.post("/reset-password/:token", resetPassword);
 router.post("/forgot-password", forgotPassword);
 

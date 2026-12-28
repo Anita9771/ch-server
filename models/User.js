@@ -16,8 +16,6 @@ const userSchema = new mongoose.Schema({
   role: { type: String, default: "user" }, 
   isApproved: { type: Boolean, default: false },
   balance: { type: Number, default: 0 },
-  otp: { type: String },
-  otpExpires: { type: Date },
   isAdmin: { type: Boolean, default: false },
   category: { type: String, enum: ['gold', 'silver', 'platinum', ''], default: '' },
   isBlocked: { type: Boolean, default: false },
